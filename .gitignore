@@ -1,0 +1,82 @@
+# ──────────────────────────────────────────
+# .gitignore — 전시회 결과 보고서 자동 작성 시스템
+# ──────────────────────────────────────────
+
+# ── 환경 변수 (API 키 포함 — 절대 커밋 금지) ──
+.env
+.env.*
+*.env
+!.env.example
+
+# ── 로컬 JS 설정 파일 (API 키 포함 — 절대 커밋 금지) ──
+config.js
+!config.example.js
+
+# ── Python 런타임 / 캐시 ──
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pycache
+
+# ── 가상환경 ──
+venv/
+.venv/
+env/
+.env_folder/
+
+# ── 빌드 / 배포 아티팩트 ──
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# ── 패키지 잠금 파일 (선택적) ──
+# Pipfile.lock
+
+# ── IDE / 에디터 설정 ──
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+*.swo
+*~
+
+# ── macOS ──
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ── Windows ──
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ── 로그 파일 ──
+*.log
+config.log
+logs/
+
+# ── 임시 파일 ──
+*.tmp
+*.bak
+*.orig
+*.swp
+
+# ── 데이터 파일 (필요 시 주석 해제) ──
+# *.CSV
+# *.csv
+
+# ── 보고서 출력물 (PDF 등) ──
+# *.pdf
+
+# ── Node.js (추후 확장 시) ──
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

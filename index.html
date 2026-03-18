@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>전시회 참가 결과 보고서</title>
+
+  <!-- jsPDF + html2canvas: PDF 다운로드용 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <!-- 로컬 API 키 설정 (config.js) — 없으면 무시, Flask 모드에서는 .env 우선 -->
+  <script src="config.js" onerror="void 0"></script>
+
+  <style>
+    /* ── 리셋 · 기본 ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      background: #dde4ea;
+      font-size: 10pt;
+      color: #1a1a2e;
+      line-height: 1.5;
+    }
+
+    /* ── 컨트롤 바 ── */
+    .ctrl-bar {
+      position: sticky;
+      top: 0;
+      z-index: 200;
+      background: linear-gradient(135deg, #0f2744, #1e5799);
+      color: #fff;
+      padding: 9px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 3px 14px rgba(0,0,0,0.38);
+    }
+
+    .ctrl-left  { display: flex; align-items: center; gap: 12px; }
+    .ctrl-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .ctrl-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      white-space: nowrap;
+    }
+
+    .mode-badge {
+      background: rgba(255,255,255,0.18);
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 12px;
+      padding: 3px 10px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .exchange-badge {
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.3);
+      border-radius: 6px;
+      padding: 4px 11px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .btn {
+      padding: 6px 13px;
+      border: none;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.18s;
+      white-space: nowrap;
+    }
+    .btn-settings { background: rgba(255,255,255,0.15); color:#fff; border:1px solid rgba(255,255,255,0.4); }
+    .btn-settings:hover { background: rgba(255,255,255,0.28); }
+    .btn-settings.active { background: #f39c12; border-color: #f39c12; }
+    .btn-ai    { background: #f39c12; color: #fff; }
+    .btn-ai:hover { background: #d68910; }
+    .btn-ai:disabled { background: #95a5a6; cursor: wait; }
+    .btn-pdf   { background: #27ae60; color: #fff; }
+    .btn-pdf:hover { background: #1e8449; }
+    .btn-pdf:disabled { background: #95a5a6; cursor: wait; }
+    .btn-print { background: #fff; color: #0f2744; }
+    .btn-print:hover { background: #ecf0f1; }
+
+    /* ── 설정 패널 ── */
+    .settings-panel {
+      background: linear-gradient(180deg, #1a2a4a, #1e3a6e);
+      color: #fff;
+      padding: 14px 22px 16px;
+      border-bottom: 3px solid #f39c12;
+      display: none;
+    }
+
+    .settings-panel.open { display: block; }
+
+    .settings-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f39c12;
+      margin-bottom: 10px;
+      letter-spacing: 0.3px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px 12px;
+      margin-bottom: 10px;
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      margin-bottom: 10px;
+    }
+
+    .form-group { display: flex; flex-direction: column; gap: 3px; }
+    .form-group.full { grid-column: 1 / -1; }
+
+    .form-label {
+      font-size: 9px;
+      color: rgba(255,255,255,0.65);
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+
+    .form-input, .form-select, .form-textarea {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 5px;
+      color: #fff;
+      padding: 5px 9px;
+      font-size: 10.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .form-input:focus, .form-select:focus, .form-textarea:focus {
+      border-color: #f39c12;
+    }
+    .form-input::placeholder, .form-textarea::placeholder { color: rgba(255,255,255,0.35); }
+    .form-select option { background: #1a2a4a; color: #fff; }
+
+    .form-textarea { resize: vertical; min-height: 46px; }
+
+    /* 전시회 체크박스 필터 */
+    .expo-filter {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .expo-check-label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      cursor: pointer;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 12px;
+      padding: 3px 10px;
+      transition: all 0.15s;
+    }
+    .expo-check-label:hover { background: rgba(255,255,255,0.18); }
+    .expo-check-label input:checked + span { font-weight: 700; color: #f39c12; }
+
+    .settings-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+    }
+
+    .btn-generate { background: #f39c12; color: #fff; padding: 7px 20px; font-size: 12px; }
+    .btn-generate:hover { background: #d68910; }
+    .btn-close-panel { background: rgba(255,255,255,0.12); color: #fff; padding: 7px 14px; }
+    .btn-close-panel:hover { background: rgba(255,255,255,0.22); }
+
+    /* ── A4 페이지 ── */
+    .page {
+      width: 210mm;
+      min-height: 297mm;
+      margin: 20px auto;
+      background: #fff;
+      box-shadow: 0 6px 30px rgba(0,0,0,0.18);
+      padding: 15mm 16mm 13mm;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ── 보고서 헤더 ── */
+    .report-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 3px solid #0f2744;
+      padding-bottom: 8px;
+      margin-bottom: 11px;
+    }
+
+    .report-org  { font-size: 8pt; color: #777; margin-bottom: 2px; }
+    .report-main-title {
+      font-size: 18pt;
+      font-weight: 800;
+      color: #0f2744;
+      letter-spacing: -1px;
+    }
+    .report-sub-info { font-size: 8pt; color: #555; text-align: right; line-height: 1.7; }
+    .badge-conf {
+      display: inline-block;
+      background: #c0392b;
+      color: #fff;
+      font-size: 7pt;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 3px;
+      letter-spacing: 1px;
+    }
+
+    /* ── 섹션 ── */
+    .section { margin-bottom: 10px; }
+    .section-title {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #0f2744;
+      background: linear-gradient(90deg, #e8f0fe, #f8faff);
+      border-left: 4px solid #1e5799;
+      padding: 4px 9px;
+      margin-bottom: 6px;
+    }
+
+    /* ── KPI 카드 ── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      margin-bottom: 9px;
+    }
+    .kpi-card {
+      background: linear-gradient(135deg, #f0f7ff, #e8f0fe);
+      border: 1px solid #c5d8f0;
+      border-radius: 7px;
+      padding: 8px 5px;
+      text-align: center;
+    }
+    .kpi-label { font-size: 7.5pt; color: #555; margin-bottom: 2px; }
+    .kpi-value { font-size: 14pt; font-weight: 800; color: #0f2744; letter-spacing: -0.5px; }
+    .kpi-sub   { font-size: 7pt;  color: #888; margin-top: 1px; }
+
+    /* ── 표 ── */
+    table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 5px; }
+    thead th {
+      background: #0f2744;
+      color: #fff;
+      padding: 5px 6px;
+      text-align: center;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid #0a1d30;
+    }
+    tbody td {
+      padding: 4px 6px;
+      border: 1px solid #dde6ef;
+      color: #2c2c2c;
+      vertical-align: middle;
+    }
+    tbody tr:nth-child(even) { background: #f7fafd; }
+    tbody tr:hover { background: #eaf2fb; }
+    tfoot td {
+      padding: 4px 6px;
+      border: 1px solid #c5d8f0;
+      font-weight: 700;
+      background: #edf3fb;
+    }
+
+    .tc { text-align: center; }
+    .tr { text-align: right; }
+    .tl { text-align: left; }
+
+    .overview-table td:first-child {
+      font-weight: 700;
+      color: #0f2744;
+      background: #edf3fb;
+      white-space: nowrap;
+      width: 23%;
+    }
+
+    /* ── 상태 배지 ── */
+    .badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 9px;
+      font-size: 7.5pt;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .b-contract    { background: #d4edda; color: #145a32; }
+    .b-estimate    { background: #d1ecf1; color: #0c5460; }
+    .b-negotiating { background: #d5f5e3; color: #1a5c38; }
+    .b-urgent      { background: #fde8d8; color: #922b21; }
+    .b-hold        { background: #e8e9ea; color: #3d3d3d; }
+    .b-no-resp     { background: #fce4e4; color: #7b241c; }
+    .b-sample      { background: #fef9e7; color: #7d6608; border:1px solid #f0c30f; }
+    .b-complete    { background: #c8f7c5; color: #1e8449; }
+
+    /* ── 특이사항 ── */
+    .notes-block {
+      background: #fffde7;
+      border: 1px solid #f9d100;
+      border-left: 4px solid #f9d100;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 8.5pt;
+      line-height: 1.85;
+      margin-bottom: 6px;
+    }
+
+    /* ── AI 의견 ── */
+    .ai-label { font-size: 7.5pt; color: #6c3483; font-weight: 700; margin-bottom: 3px; }
+    .ai-opinion {
+      background: #f5eef8;
+      border: 1px solid #d2b4de;
+      border-left: 4px solid #8e44ad;
+      border-radius: 4px;
+      padding: 8px 11px;
+      font-size: 9pt;
+      line-height: 1.85;
+      color: #2c2c2c;
+      min-height: 48px;
+    }
+
+    /* ── 서명란 ── */
+    .sign-row {
+      display: flex;
+      gap: 7px;
+      margin-top: 9px;
+      border-top: 1px solid #c8d6e2;
+      padding-top: 8px;
+    }
+    .sign-box {
+      flex: 1;
+      border: 1px solid #b0c4d4;
+      border-radius: 4px;
+      padding: 4px;
+      text-align: center;
+    }
+    .sign-role { font-size: 7.5pt; color: #555; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin-bottom: 17px; }
+    .sign-name { font-size: 8.5pt; font-weight: 600; color: #333; margin-top: 2px; }
+
+    /* ── 페이지 번호 ── */
+    .page-num { position: absolute; bottom: 7mm; right: 16mm; font-size: 7.5pt; color: #aaa; }
+
+    /* ── 로딩 / 오류 ── */
+    .loading-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 260px;
+      gap: 14px;
+      font-size: 13pt;
+      color: #555;
+      text-align: center;
+    }
+
+    /* ── PDF 오버레이 ── */
+    .pdf-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      color: #fff;
+      font-size: 15pt;
+      gap: 14px;
+    }
+    .pdf-overlay.show { display: flex; }
+    .pdf-spinner {
+      width: 44px; height: 44px;
+      border: 5px solid rgba(255,255,255,0.25);
+      border-top-color: #f39c12;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── 인쇄 스타일 ── */
+    @media print {
+      .ctrl-bar, .settings-panel, .pdf-overlay { display: none !important; }
+      body { background: #fff; }
+      .page {
+        margin: 0;
+        box-shadow: none;
+        page-break-after: always;
+        page-break-inside: avoid;
+      }
+      .page:last-child { page-break-after: auto; }
+      thead th, .kpi-card, .notes-block, .ai-opinion,
+      .section-title, .badge, tfoot td,
+      .overview-table td:first-child {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+    @page { size: A4; margin: 0; }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     컨트롤 바
+══════════════════════════════════════════════════════ -->
+<div class="ctrl-bar">
+  <div class="ctrl-left">
+    <span class="ctrl-title">📊 전시회 참가 결과 보고서</span>
+    <span class="mode-badge" id="modeBadge">⏳ 로딩 중</span>
+  </div>
+  <div class="ctrl-right">
+    <div class="exchange-badge" id="exchangeBadge">💱 환율 조회 중…</div>
+    <button class="btn btn-settings" id="btnSettings" onclick="toggleSettings()">⚙️ 보고서 설정</button>
+    <button class="btn btn-ai"      id="btnAI"       onclick="generateAISummary()">🤖 AI 종합 의견</button>
+    <button class="btn btn-pdf"     id="btnPDF"      onclick="downloadPDF()">📥 PDF 다운로드</button>
+    <button class="btn btn-print"                    onclick="window.print()">🖨️ 인쇄</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     설정 패널 (토글)
+══════════════════════════════════════════════════════ -->
+<div class="settings-panel" id="settingsPanel">
+  <div class="settings-title">⚙️ 보고서 설정 — 값을 변경 후 「보고서 생성」을 클릭하세요</div>
+
+  <!-- 행 1: 문서 기본 정보 -->
+  <div class="form-grid">
+    <div class="form-group">
+      <label class="form-label">회사명</label>
+      <input class="form-input" id="fCompany" type="text" placeholder="㈜ 무역상사">
+    </div>
+    <div class="form-group">
+      <label class="form-label">부서명</label>
+      <input class="form-input" id="fDept" type="text" placeholder="해외영업팀">
+    </div>
+    <div class="form-group">
+      <label class="form-label">문서 번호</label>
+      <input class="form-input" id="fDocNo" type="text" placeholder="EX-2026-001">
+    </div>
+    <div class="form-group">
+      <label class="form-label">보안 등급</label>
+      <select class="form-select" id="fSecurity">
+        <option value="대외비">대외비</option>
+        <option value="비밀">비밀</option>
+        <option value="일반">일반</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 행 2: 결재선 -->
+  <div class="form-grid">
+    <div class="form-group">
+      <label class="form-label">작성자</label>
+      <input class="form-input" id="fAuthor" type="text" placeholder="이름 입력">
+    </div>
+    <div class="form-group">
+      <label class="form-label">검토자</label>
+      <input class="form-input" id="fReviewer" type="text" placeholder="이름 입력">
+    </div>
+    <div class="form-group">
+      <label class="form-label">결재</label>
+      <input class="form-input" id="fApprover1" type="text" placeholder="이름 입력">
+    </div>
+    <div class="form-group">
+      <label class="form-label">최종 결재</label>
+      <input class="form-input" id="fApprover2" type="text" placeholder="이름 입력">
+    </div>
+  </div>
+
+  <!-- 행 3: 특이사항 + 전시회 필터 -->
+  <div class="form-grid-2">
+    <div class="form-group">
+      <label class="form-label">특이사항 추가 입력 (비워두면 자동 생성)</label>
+      <textarea class="form-textarea" id="fNotes" placeholder="추가로 강조할 특이사항을 입력하세요."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">전시회 필터 (미선택 시 전체 포함)</label>
+      <div class="expo-filter" id="expoFilter">
+        <span style="font-size:9px;color:rgba(255,255,255,0.5);">보고서 로드 후 표시됩니다.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 행 4: API 키 (Standalone 모드 전용 — Flask 모드에서는 .env 파일 사용) -->
+  <div class="form-grid" id="apiKeySection">
+    <div class="form-group" style="grid-column:span 2;">
+      <label class="form-label" style="color:#ffd700;">
+        🔑 API 키 설정 <small style="font-weight:normal;opacity:.7;">(Standalone 모드 전용 · Flask 모드에서는 .env 파일 사용)</small>
+      </label>
+    </div>
+    <div class="form-group">
+      <label class="form-label">OpenAI API Key</label>
+      <input class="form-input" id="fOpenAiKey" type="password"
+             placeholder="sk-proj-... (브라우저에만 저장, 소스코드에 없음)">
+    </div>
+    <div class="form-group">
+      <label class="form-label">ExchangeRate API Key</label>
+      <input class="form-input" id="fExchangeKey" type="password"
+             placeholder="exchangerate-api.com 키 입력">
+    </div>
+    <div class="form-group" style="grid-column:span 2;">
+      <small style="color:rgba(255,255,255,0.55);">
+        ⚠️ 입력한 키는 이 브라우저의 localStorage에만 저장됩니다. Git에 커밋되지 않습니다.
+      </small>
+    </div>
+  </div>
+
+  <!-- 액션 버튼 -->
+  <div class="settings-actions">
+    <button class="btn btn-generate" onclick="applySettings()">🔄 보고서 생성</button>
+    <button class="btn btn-close-panel" onclick="toggleSettings()">✕ 닫기</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     로딩 표시
+══════════════════════════════════════════════════════ -->
+<div class="page" id="loadingPage">
+  <div class="loading-area" id="loadingMsg">
+    <div class="pdf-spinner" style="border-top-color:#1e5799;"></div>
+    <div>데이터를 불러오는 중입니다…</div>
+    <small style="font-size:9pt;color:#888;">
+      VS Code Live Server 또는 <code>python app.py</code>로 실행해 주세요.
+    </small>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     보고서 삽입 영역
+══════════════════════════════════════════════════════ -->
+<div id="reportContainer"></div>
+
+<!-- ══════════════════════════════════════════════════════
+     PDF 생성 오버레이
+══════════════════════════════════════════════════════ -->
+<div class="pdf-overlay" id="pdfOverlay">
+  <div class="pdf-spinner"></div>
+  <div>PDF 생성 중… 잠시만 기다려 주세요.</div>
+  <small style="font-size:10pt;opacity:0.7;">페이지 수에 따라 10~30초 소요될 수 있습니다.</small>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════
+     JavaScript — 메인 로직
+══════════════════════════════════════════════════════ -->
+<script>
+/* ================================================================
+   설정 기본값 (standalone 모드 / Flask 로드 전 fallback)
+   ⚠️  API 키는 소스코드에 절대 하드코딩하지 않습니다.
+       Flask 모드: .env 파일에서 서버가 읽어옴 (안전)
+       Standalone 모드: 설정 패널 입력 → localStorage 저장 (안전)
+   ================================================================ */
+const STANDALONE_CFG = {
+  fallbackRate: 1350,
+  csvPath:      './예제5.CSV',
+};
+
+/* localStorage 키 상수 */
+const LS_OPENAI_KEY   = 'report_openai_key';
+const LS_EXCHANGE_KEY = 'report_exchange_key';
+
+/* API 키 읽기 — 우선순위: config.js(window.APP_CONFIG) > localStorage > 빈 문자열
+   Flask 모드에서는 이 함수를 거치지 않고 서버 .env 를 직접 사용함 */
+function getOpenAiKey() {
+  return (window.APP_CONFIG?.OPENAI_API_KEY)
+      || localStorage.getItem(LS_OPENAI_KEY)
+      || '';
+}
+function getExchangeKey() {
+  return (window.APP_CONFIG?.EXCHANGE_RATE_API_KEY)
+      || localStorage.getItem(LS_EXCHANGE_KEY)
+      || '';
+}
+
+/* 설정 패널에서 직접 입력한 경우 localStorage에 저장 */
+function saveApiKeys(openAiKey, exchangeKey) {
+  if (openAiKey)   localStorage.setItem(LS_OPENAI_KEY,   openAiKey.trim());
+  if (exchangeKey) localStorage.setItem(LS_EXCHANGE_KEY, exchangeKey.trim());
+}
+
+/* 전시회 개최지 (standalone 모드용) */
+const EXPO_CITIES = {
+  '광저우 무역박람회 2025': '중국 · 광저우',
+  '하노버 메세 2025':       '독일 · 하노버',
+  '파리 밀리폴 2025':       '프랑스 · 파리',
+  'KITA 무역전시회 2025':   '한국 · 서울',
+  '뮌헨 바우마 2025':       '독일 · 뮌헨',
+  '두바이 엑스포 2025':     'UAE · 두바이',
+  'CES 2026':               '미국 · 라스베이거스',
+  '싱가포르 산업전 2025':   '싱가포르',
+  '도쿄 빅사이트 2025':     '일본 · 도쿄',
+  '서울 국제전자전 2025':   '한국 · 서울',
+};
+
+/* ── 전역 상태 ── */
+let g_flaskMode = false;  // Flask 모드 여부
+let g_flaskBase = '';     // Flask 베이스 URL (Live Server 모드에서도 Flask 호출용)
+let g_rate      = STANDALONE_CFG.fallbackRate;
+let g_stats     = null;
+let g_records   = [];     // 전체 레코드 (standalone 모드에서 사용)
+
+/* 현재 보고서 설정 */
+let g_cfg = {
+  company:   '㈜ 무역상사',
+  dept:      '해외영업팀',
+  docNo:     'EX-2026-001',
+  security:  '대외비',
+  author:    '',
+  reviewer:  '',
+  approver1: '',
+  approver2: '',
+  notes:     '',
+  filterExpos: [],
+};
+
+
+/* ================================================================
+   CSV 파서 (standalone 모드)
+   ================================================================ */
+function parseLine(line) {
+  const res = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQ = !inQ;
+    } else if (c === ',' && !inQ) { res.push(cur.trim()); cur = ''; }
+    else cur += c;
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+function parseCSV(raw) {
+  const lines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+                   .split('\n').filter(l => l.trim());
+  let idx = lines[0].startsWith('No,') ? 0 : 1;
+  const headers = parseLine(lines[idx]);
+  const records = [];
+  for (let i = idx + 1; i < lines.length; i++) {
+    const vals = parseLine(lines[i]);
+    if (vals.length < 5) continue;
+    const rec = {};
+    headers.forEach((h, j) => { rec[h] = vals[j] ?? ''; });
+    rec['예상수주(USD)'] = parseInt(rec['예상수주(USD)']) || 0;
+    rec['계약확률(%)']  = parseInt(rec['계약확률(%)'])  || 0;
+    records.push(rec);
+  }
+  return records;
+}
+
+
+/* ================================================================
+   데이터 분석 (standalone 모드)
+   ================================================================ */
+function analyzeRecords(records, filterExpos = []) {
+  let recs = filterExpos.length > 0
+    ? records.filter(r => filterExpos.includes(r['전시회명']))
+    : records;
+
+  if (recs.length === 0) recs = records; // 필터 결과 없으면 전체 사용
+
+  const total     = recs.length;
+  const totalUSD  = recs.reduce((a, r) => a + r['예상수주(USD)'], 0);
+  const avgProb   = Math.round(recs.reduce((a, r) => a + r['계약확률(%)'], 0) / total);
+  const contracts = recs.filter(r => r['진행상태'] === '계약 체결');
+
+  const dates = recs.map(r => r['상담일']).filter(Boolean).sort();
+
+  /* 전시회별 */
+  const expoMap = {};
+  recs.forEach(r => {
+    const k = r['전시회명'];
+    if (!expoMap[k]) expoMap[k] = { count: 0, totalUSD: 0, contracts: 0, totalProb: 0, dates: [] };
+    expoMap[k].count++;
+    expoMap[k].totalUSD  += r['예상수주(USD)'];
+    expoMap[k].totalProb += r['계약확률(%)'];
+    expoMap[k].dates.push(r['상담일']);
+    if (r['진행상태'] === '계약 체결') expoMap[k].contracts++;
+  });
+  const byExpo = Object.entries(expoMap).map(([name, d]) => {
+    const dd = d.dates.filter(Boolean).sort();
+    return { name, city: EXPO_CITIES[name] || '', count: d.count, totalUSD: d.totalUSD,
+             contracts: d.contracts, avgProb: Math.round(d.totalProb / d.count),
+             dateMin: dd[0] || '', dateMax: dd[dd.length - 1] || '' };
+  }).sort((a, b) => b.totalUSD - a.totalUSD);
+
+  /* 상태별 */
+  const statusMap = {};
+  recs.forEach(r => {
+    const s = r['진행상태'];
+    if (!statusMap[s]) statusMap[s] = { count: 0, totalUSD: 0 };
+    statusMap[s].count++;
+    statusMap[s].totalUSD += r['예상수주(USD)'];
+  });
+  const byStatus = Object.entries(statusMap)
+    .map(([status, d]) => ({ status, ...d }))
+    .sort((a, b) => b.count - a.count);
+
+  /* 품목별 */
+  const itemMap = {};
+  recs.forEach(r => {
+    const it = r['관심품목'];
+    if (!itemMap[it]) itemMap[it] = { count: 0, totalUSD: 0 };
+    itemMap[it].count++;
+    itemMap[it].totalUSD += r['예상수주(USD)'];
+  });
+  const byItem = Object.entries(itemMap)
+    .map(([item, d]) => ({ item, ...d }))
+    .sort((a, b) => b.totalUSD - a.totalUSD)
+    .slice(0, 10);
+
+  const topBuyers = [...recs]
+    .sort((a, b) => b['예상수주(USD)'] - a['예상수주(USD)'])
+    .slice(0, 15);
+
+  const highProb = [...recs]
+    .filter(r => r['계약확률(%)'] >= 80 && r['진행상태'] !== '계약 체결')
+    .sort((a, b) => b['예상수주(USD)'] - a['예상수주(USD)'])
+    .slice(0, 5);
+
+  return {
+    total, totalUSD, avgProb,
+    dateMin: dates[0] || '', dateMax: dates[dates.length - 1] || '',
+    contractCount: contracts.length,
+    contractUSD:   contracts.reduce((a, r) => a + r['예상수주(USD)'], 0),
+    urgentCount:   recs.filter(r => r['진행상태'] === '긴급 추진').length,
+    holdCount:     recs.filter(r => ['보류','미응답'].includes(r['진행상태'])).length,
+    highProbCount: highProb.length,
+    byExpo, byStatus, byItem, topBuyers, highProb,
+    exchangeRate: g_rate,
+  };
+}
+
+
+/* ================================================================
+   포맷 유틸
+   ================================================================ */
+const fmtUSD = n => '$' + n.toLocaleString();
+
+function fmtKRW(usd, rate) {
+  const krw = usd * rate;
+  const eok = krw / 1e8;
+  return eok >= 1 ? `₩${eok.toFixed(1)}억` : `₩${Math.round(krw / 1e4).toLocaleString()}만`;
+}
+
+const fmtM = n => (n / 1e6).toFixed(2) + 'M';
+
+function fmtDate(d) {
+  if (!d) return '';
+  const [y, m, day] = d.split('-');
+  return `${y}.${m}.${day}`;
+}
+
+function badge(status) {
+  const map = {
+    '계약 체결': 'b-contract',    '견적 검토': 'b-estimate',
+    '협의 중':   'b-negotiating', '긴급 추진': 'b-urgent',
+    '보류':      'b-hold',        '미응답':   'b-no-resp',
+    '샘플 대기': 'b-sample',      '완료':     'b-complete',
+  };
+  return `<span class="badge ${map[status] || 'b-hold'}">${status}</span>`;
+}
+
+
+/* ================================================================
+   환율 조회 — standalone 모드
+   ================================================================ */
+async function fetchRateStandalone() {
+  const exchangeKey = getExchangeKey();
+  if (!exchangeKey) {
+    console.warn('환율 API 키 없음 — fallback 환율 사용. 설정 패널에서 키를 입력하세요.');
+    return STANDALONE_CFG.fallbackRate;
+  }
+  try {
+    const res  = await fetch(
+      `https://v6.exchangerate-api.com/v6/${exchangeKey}/latest/USD`,
+      { mode: 'cors' }
+    );
+    const json = await res.json();
+    if (json.result === 'success' && json.conversion_rates?.KRW) {
+      return Math.round(json.conversion_rates.KRW);
+    }
+  } catch (e) { console.warn('환율 API:', e); }
+  return STANDALONE_CFG.fallbackRate;
+}
+
+
+/* ================================================================
+   Flask 모드 감지 및 설정 로드
+   ================================================================ */
+async function detectFlask() {
+  /* 시도할 후보 URL 목록:
+     1. 현재 서버(Flask 직접 서빙 시)
+     2. 항상 Flask가 사용하는 5000번 포트 (Live Server 모드에서도 연결) */
+  const candidates = [
+    '/api/config',
+    'http://127.0.0.1:5000/api/config',
+  ];
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      if (res.ok) {
+        const cfg = await res.json();
+        if (cfg.mode === 'flask') {
+          /* Flask 베이스 URL 저장 — 이후 모든 API 호출에 사용 */
+          g_flaskBase = url.replace('/api/config', '');
+          return cfg;
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+
+/* ================================================================
+   설정 패널 전시회 체크박스 생성
+   ================================================================ */
+function buildExpoFilter(expoNames) {
+  const el = document.getElementById('expoFilter');
+  el.innerHTML = expoNames.map(name => `
+    <label class="expo-check-label">
+      <input type="checkbox" class="expo-check" value="${name}">
+      <span>${name}</span>
+    </label>
+  `).join('');
+}
+
+
+/* ================================================================
+   설정 패널 토글
+   ================================================================ */
+function toggleSettings() {
+  const panel = document.getElementById('settingsPanel');
+  const btn   = document.getElementById('btnSettings');
+  panel.classList.toggle('open');
+  btn.classList.toggle('active', panel.classList.contains('open'));
+}
+
+/* 폼 값 → g_cfg에 반영 */
+function readFormValues() {
+  g_cfg.company   = document.getElementById('fCompany').value   || g_cfg.company;
+  g_cfg.dept      = document.getElementById('fDept').value      || g_cfg.dept;
+  g_cfg.docNo     = document.getElementById('fDocNo').value     || g_cfg.docNo;
+  g_cfg.security  = document.getElementById('fSecurity').value  || g_cfg.security;
+  g_cfg.author    = document.getElementById('fAuthor').value;
+  g_cfg.reviewer  = document.getElementById('fReviewer').value;
+  g_cfg.approver1 = document.getElementById('fApprover1').value;
+  g_cfg.approver2 = document.getElementById('fApprover2').value;
+  g_cfg.notes     = document.getElementById('fNotes').value;
+
+  const checked   = document.querySelectorAll('.expo-check:checked');
+  g_cfg.filterExpos = Array.from(checked).map(cb => cb.value);
+
+  /* API 키: 입력된 경우에만 localStorage에 저장 (빈 값은 기존 유지) */
+  const openAiKey   = document.getElementById('fOpenAiKey').value.trim();
+  const exchangeKey = document.getElementById('fExchangeKey').value.trim();
+  saveApiKeys(openAiKey, exchangeKey);
+}
+
+/* 폼에 현재 설정값 채우기 */
+function fillForm() {
+  document.getElementById('fCompany').value   = g_cfg.company;
+  document.getElementById('fDept').value      = g_cfg.dept;
+  document.getElementById('fDocNo').value     = g_cfg.docNo;
+  document.getElementById('fSecurity').value  = g_cfg.security;
+  document.getElementById('fAuthor').value    = g_cfg.author;
+  document.getElementById('fReviewer').value  = g_cfg.reviewer;
+  document.getElementById('fApprover1').value = g_cfg.approver1;
+  document.getElementById('fApprover2').value = g_cfg.approver2;
+  document.getElementById('fNotes').value     = g_cfg.notes;
+
+  /* API 키: 키 출처에 따라 placeholder 메시지 구분 표시 */
+  const storedOpenAi   = getOpenAiKey();
+  const storedExchange = getExchangeKey();
+  const openAiSrc   = window.APP_CONFIG?.OPENAI_API_KEY        ? 'config.js 자동 로드됨' : (storedOpenAi   ? '저장된 키 있음 (변경 시에만 입력)' : 'sk-proj-...');
+  const exchangeSrc = window.APP_CONFIG?.EXCHANGE_RATE_API_KEY ? 'config.js 자동 로드됨' : (storedExchange ? '저장된 키 있음 (변경 시에만 입력)' : 'exchangerate-api.com 키 입력');
+  document.getElementById('fOpenAiKey').placeholder   = openAiSrc;
+  document.getElementById('fExchangeKey').placeholder = exchangeSrc;
+  /* 실제 값은 폼에 채우지 않음 — 화면에 노출되지 않도록 보안 처리 */
+  document.getElementById('fOpenAiKey').value   = '';
+  document.getElementById('fExchangeKey').value = '';
+
+  /* Flask 모드에서는 API 키 섹션 숨김 (.env 파일로 관리) */
+  const section = document.getElementById('apiKeySection');
+  if (section) section.style.display = g_flaskMode ? 'none' : '';
+}
+
+
+/* ================================================================
+   설정 적용 → 보고서 재생성
+   ================================================================ */
+async function applySettings() {
+  readFormValues();
+
+  if (g_flaskMode) {
+    /* Flask 모드: 서버에서 필터된 데이터 재조회 */
+    const params = new URLSearchParams();
+    g_cfg.filterExpos.forEach(e => params.append('expo', e));
+    const res  = await fetch(`${g_flaskBase}/api/report-data?${params}`);
+    const json = await res.json();
+    if (json.success) {
+      g_stats = json.data;
+      g_rate  = json.data.exchangeRate;
+    }
+  } else {
+    /* Standalone 모드: 클라이언트 재분석 */
+    g_stats = analyzeRecords(g_records, g_cfg.filterExpos);
+  }
+
+  renderReport();
+  toggleSettings();
+}
+
+
+/* ================================================================
+   보고서 렌더링 (page1 + page2)
+   ================================================================ */
+function renderReport() {
+  const container = document.getElementById('reportContainer');
+  container.innerHTML = renderPage1(g_stats) + renderPage2(g_stats);
+  document.getElementById('loadingPage').style.display = 'none';
+}
+
+
+/* ── 페이지 1 ── */
+function renderPage1(s) {
+  const today = new Date().toLocaleDateString('ko-KR',
+    { year: 'numeric', month: '2-digit', day: '2-digit' });
+
+  /* 전시회별 표 */
+  const expoRows = s.byExpo
+    .map((d, i) => `
+      <tr>
+        <td class="tc" style="color:#888;">${i + 1}</td>
+        <td style="font-weight:700;">${d.name}</td>
+        <td class="tc" style="font-size:7.5pt;">${d.city || EXPO_CITIES[d.name] || ''}</td>
+        <td class="tc">${d.count}건</td>
+        <td class="tr">${fmtUSD(d.totalUSD)}</td>
+        <td class="tr">${fmtKRW(d.totalUSD, g_rate)}</td>
+        <td class="tc">${d.contracts}건</td>
+        <td class="tc">${d.avgProb}%</td>
+      </tr>`).join('');
+
+  /* 상태별 표 */
+  const ORDER = ['계약 체결','긴급 추진','협의 중','견적 검토','샘플 대기','완료','보류','미응답'];
+  let stTotalCnt = 0, stTotalUSD = 0;
+  const statusRows = ORDER
+    .filter(st => s.byStatus.find(x => x.status === st))
+    .map(st => {
+      const d   = s.byStatus.find(x => x.status === st);
+      const pct = ((d.count / s.total) * 100).toFixed(1);
+      stTotalCnt += d.count; stTotalUSD += d.totalUSD;
+      return `
+        <tr>
+          <td class="tc">${badge(st)}</td>
+          <td class="tc">${d.count}건</td>
+          <td class="tc">${pct}%</td>
+          <td class="tr">${fmtUSD(d.totalUSD)}</td>
+          <td class="tr">${fmtKRW(d.totalUSD, g_rate)}</td>
+        </tr>`;
+    }).join('');
+
+  return `
+  <div class="page">
+    <div class="report-header">
+      <div>
+        <div class="report-org">${g_cfg.company} &nbsp;|&nbsp; ${g_cfg.dept}</div>
+        <div class="report-main-title">전시회 참가 결과 보고서</div>
+      </div>
+      <div class="report-sub-info">
+        <div>문서번호 : ${g_cfg.docNo}</div>
+        <div>작성일자 : ${today}</div>
+        <div>기준환율 : 1 USD = ₩${g_rate.toLocaleString()}</div>
+        <div style="margin-top:3px;"><span class="badge-conf">${g_cfg.security}</span></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">1. 참가 개요</div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">총 상담 건수</div>
+          <div class="kpi-value">${s.total.toLocaleString()}</div>
+          <div class="kpi-sub">건</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">예상 수주액 (USD)</div>
+          <div class="kpi-value">$${fmtM(s.totalUSD)}</div>
+          <div class="kpi-sub">${fmtUSD(s.totalUSD)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">예상 수주액 (KRW)</div>
+          <div class="kpi-value">${fmtKRW(s.totalUSD, g_rate)}</div>
+          <div class="kpi-sub">환율 ₩${g_rate.toLocaleString()}/USD</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">계약 체결</div>
+          <div class="kpi-value" style="color:#1a8a40;">${s.contractCount}</div>
+          <div class="kpi-sub">건 · $${fmtM(s.contractUSD)}</div>
+        </div>
+      </div>
+      <table class="overview-table">
+        <tbody>
+          <tr>
+            <td>전시회명</td>
+            <td>${s.byExpo.map(e => e.name).join('  ·  ')}</td>
+          </tr>
+          <tr>
+            <td>기간 / 장소</td>
+            <td>${fmtDate(s.dateMin)} ~ ${fmtDate(s.dateMax)} &nbsp;/&nbsp;
+                ${s.byExpo.map(e => e.city || e.name).filter((v, i, a) => a.indexOf(v) === i).slice(0,5).join(', ')} 등 ${s.byExpo.length}개 도시</td>
+          </tr>
+          <tr>
+            <td>상담 건수</td>
+            <td><strong>${s.total}건</strong> &nbsp;·&nbsp; 평균 계약 확률 ${s.avgProb}%</td>
+          </tr>
+          <tr>
+            <td>예상 수주액</td>
+            <td><strong>${fmtUSD(s.totalUSD)}</strong> (${fmtKRW(s.totalUSD, g_rate)}) &nbsp;·&nbsp;
+                계약 체결 ${s.contractCount}건 / ${fmtUSD(s.contractUSD)}</td>
+          </tr>
+          <tr>
+            <td>특이사항 요약</td>
+            <td>긴급 추진 ${s.urgentCount}건 · 고확률(80%+) 미체결 ${s.highProbCount}건 · 보류/미응답 ${s.holdCount}건</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title">2. 전시회별 성과 현황</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:4%;">No.</th>
+            <th style="width:24%;">전시회명</th>
+            <th style="width:13%;">개최지</th>
+            <th style="width:8%;">상담 건수</th>
+            <th style="width:15%;">예상 수주 (USD)</th>
+            <th style="width:14%;">예상 수주 (KRW)</th>
+            <th style="width:8%;">계약 체결</th>
+            <th style="width:8%;">평균 확률</th>
+          </tr>
+        </thead>
+        <tbody>${expoRows}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="3" class="tc">합 계</td>
+            <td class="tc">${s.total}건</td>
+            <td class="tr">${fmtUSD(s.totalUSD)}</td>
+            <td class="tr">${fmtKRW(s.totalUSD, g_rate)}</td>
+            <td class="tc">${s.contractCount}건</td>
+            <td class="tc">${s.avgProb}%</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title">3. 상담 진행 상태별 현황</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:22%;">진행 상태</th>
+            <th style="width:14%;">건수</th>
+            <th style="width:14%;">비율 (%)</th>
+            <th style="width:25%;">예상 수주 (USD)</th>
+            <th style="width:25%;">예상 수주 (KRW)</th>
+          </tr>
+        </thead>
+        <tbody>${statusRows}</tbody>
+        <tfoot>
+          <tr>
+            <td class="tc">합 계</td>
+            <td class="tc">${stTotalCnt}건</td>
+            <td class="tc">100.0%</td>
+            <td class="tr">${fmtUSD(stTotalUSD)}</td>
+            <td class="tr">${fmtKRW(stTotalUSD, g_rate)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="page-num">1 / 2</div>
+  </div>`;
+}
+
+
+/* ── 페이지 2 ── */
+function renderPage2(s) {
+  /* 주요 바이어 15개 */
+  const buyerRows = s.topBuyers.map((r, i) => `
+    <tr>
+      <td class="tc">${i + 1}</td>
+      <td style="font-weight:700;font-size:8pt;">${r['회사명']}</td>
+      <td class="tc">${r['국가']}</td>
+      <td class="tc">${r['관심품목']}</td>
+      <td class="tr">${fmtUSD(r['예상수주(USD)'])}</td>
+      <td class="tc">${r['계약확률(%)']}%</td>
+      <td class="tc">${badge(r['진행상태'])}</td>
+      <td class="tc">${r['담당영업']}</td>
+    </tr>`).join('');
+
+  /* 품목별 */
+  const itemRows = s.byItem.map((d, i) => `
+    <tr>
+      <td class="tc">${i + 1}</td>
+      <td style="font-weight:700;">${d.item}</td>
+      <td class="tc">${d.count}건</td>
+      <td class="tr">${fmtUSD(d.totalUSD)}</td>
+      <td class="tr">${fmtKRW(d.totalUSD, g_rate)}</td>
+      <td class="tc">${((d.count / s.total) * 100).toFixed(1)}%</td>
+    </tr>`).join('');
+
+  /* 고확률 미체결 목록 */
+  const hpText = s.highProb.length > 0
+    ? s.highProb.map(r =>
+        `• ${r['회사명']} (${r['국가']}) — ${r['관심품목']} | ${fmtUSD(r['예상수주(USD)'])} | 확률 ${r['계약확률(%)']}% | ${r['진행상태']} | 담당: ${r['담당영업']}`
+      ).join('<br>')
+    : '해당 없음';
+
+  /* 특이사항 텍스트 */
+  const extraNotes = g_cfg.notes
+    ? `<strong>▶ 추가 특이사항</strong> : ${g_cfg.notes}<br>` : '';
+
+  const contractUSD = s.topBuyers
+    .filter(r => r['진행상태'] === '계약 체결')
+    .reduce((a, r) => a + r['예상수주(USD)'], 0);
+
+  return `
+  <div class="page">
+    <div class="section">
+      <div class="section-title">4. 주요 바이어 목록 (예상 수주액 상위 15개)</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:4%;">No.</th>
+            <th style="width:20%;">회사명</th>
+            <th style="width:9%;">국가</th>
+            <th style="width:12%;">관심 품목</th>
+            <th style="width:15%;">예상 수주 (USD)</th>
+            <th style="width:8%;">계약 확률</th>
+            <th style="width:11%;">진행 상태</th>
+            <th style="width:9%;">담당 영업</th>
+          </tr>
+        </thead>
+        <tbody>${buyerRows}</tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title">5. 관심 품목별 상담 현황 (수주액 상위 10개)</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:5%;">No.</th>
+            <th style="width:22%;">품목명</th>
+            <th style="width:10%;">상담 건수</th>
+            <th style="width:21%;">예상 수주 합계 (USD)</th>
+            <th style="width:21%;">예상 수주 합계 (KRW)</th>
+            <th style="width:10%;">비중 (%)</th>
+          </tr>
+        </thead>
+        <tbody>${itemRows}</tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <div class="section-title">6. 특이사항 및 후속 조치 계획</div>
+      <div class="notes-block">
+        ${extraNotes}
+        <strong>▶ 계약 체결 성과</strong> :
+          총 ${s.contractCount}건 / ${fmtUSD(s.contractUSD)} (${fmtKRW(s.contractUSD, g_rate)})<br>
+        <strong>▶ 긴급 추진</strong> :
+          ${s.urgentCount}건 — 즉각적인 후속 조치 및 영업 지원 필요<br>
+        <strong>▶ 보류 / 미응답</strong> :
+          ${s.holdCount}건 — 재접촉 캠페인 · 맞춤형 제안서 발송 권고<br>
+        <strong>▶ 계약 확률 80% 이상 미체결 주요 건 (${s.highProbCount}건)</strong> :<br>
+        <span style="margin-left:12px;">${hpText}</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">7. 종합 의견</div>
+      <div class="ai-label">
+        ※ 「AI 종합 의견」 버튼을 클릭하면 GPT-4o-mini가 데이터를 분석하여 아래 내용을 자동 작성합니다.
+      </div>
+      <div class="ai-opinion" id="aiOpinion">
+        본 전시회 참가를 통해 총 <strong>${s.total}건</strong>의 상담을 진행,
+        예상 수주액 <strong>${fmtUSD(s.totalUSD)}</strong> (${fmtKRW(s.totalUSD, g_rate)})를 달성하였습니다.
+        계약 체결 ${s.contractCount}건, 긴급 추진 ${s.urgentCount}건으로 추가 성과 확보가 기대됩니다.
+        상단의 <strong>「AI 종합 의견」</strong> 버튼을 클릭하여 세부 분석을 받아보세요.
+      </div>
+    </div>
+
+    <div class="sign-row">
+      <div class="sign-box">
+        <div class="sign-role">작 &nbsp; 성</div>
+        <div class="sign-name">${g_cfg.author || g_cfg.dept}</div>
+      </div>
+      <div class="sign-box">
+        <div class="sign-role">검 &nbsp; 토</div>
+        <div class="sign-name">${g_cfg.reviewer || '　'}</div>
+      </div>
+      <div class="sign-box">
+        <div class="sign-role">결 &nbsp; 재</div>
+        <div class="sign-name">${g_cfg.approver1 || '　'}</div>
+      </div>
+      <div class="sign-box">
+        <div class="sign-role">최종 결재</div>
+        <div class="sign-name">${g_cfg.approver2 || '　'}</div>
+      </div>
+    </div>
+
+    <div class="page-num">2 / 2</div>
+  </div>`;
+}
+
+
+/* ================================================================
+   AI 종합 의견 생성
+   ================================================================ */
+async function generateAISummary() {
+  const btn     = document.getElementById('btnAI');
+  const opinion = document.getElementById('aiOpinion');
+  if (!opinion) return;
+
+  btn.disabled    = true;
+  btn.textContent = '⏳ AI 분석 중…';
+  opinion.innerHTML = '<em style="color:#888;">GPT-4o-mini가 데이터를 분석하고 있습니다…</em>';
+
+  const s = g_stats;
+
+  const top3expo = s.byExpo.slice(0, 3)
+    .map(d => `${d.name}(${fmtUSD(d.totalUSD)})`).join(', ');
+
+  const top3item = s.byItem.slice(0, 3)
+    .map(d => `${d.item}(${d.count}건)`).join(', ');
+
+  const prompt = `당신은 20년 경력의 글로벌 무역 전문가이자 경영 컨설턴트입니다.
+아래 전시회 참가 결과 데이터를 분석하여, 경영진(임원)을 위한 종합 의견을 한국어로 4~6문장으로 작성하세요.
+성과 강점, 리스크 요소, 향후 전략 방향을 포함하고 구체적 수치를 활용하여 신뢰성을 높이세요.
+
+[데이터 요약]
+- 참가 전시회: ${s.byExpo.map(e => e.name).join(', ')}
+- 총 상담 건수: ${s.total}건 (기간: ${fmtDate(s.dateMin)} ~ ${fmtDate(s.dateMax)})
+- 총 예상 수주액: ${fmtUSD(s.totalUSD)} / KRW ${fmtKRW(s.totalUSD, g_rate)}
+- 계약 체결: ${s.contractCount}건 / ${fmtUSD(s.contractUSD)}
+- 긴급 추진: ${s.urgentCount}건 · 보류/미응답: ${s.holdCount}건
+- 고확률(80%+) 미체결: ${s.highProbCount}건
+- 평균 계약 확률: ${s.avgProb}%
+- 수주액 상위 전시회: ${top3expo}
+- 주요 관심 품목: ${top3item}`;
+
+  try {
+    let text = '';
+
+    if (g_flaskMode) {
+      /* Flask 모드: 서버 사이드 OpenAI 호출 */
+      const res  = await fetch(`${g_flaskBase}/api/ai-summary`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ prompt }),
+      });
+      const json = await res.json();
+      if (json.success) text = json.text;
+      else throw new Error(json.error);
+    } else {
+      /* Standalone 모드: 직접 OpenAI 호출 (키는 localStorage에서 읽음) */
+      const openAiKey = getOpenAiKey();
+      if (!openAiKey) {
+        throw new Error('OpenAI API 키가 없습니다. 설정 패널(⚙️)에서 키를 입력해 주세요.');
+      }
+      const res  = await fetch('https://api.openai.com/v1/chat/completions', {
+        method:  'POST',
+        headers: {
+          'Content-Type':  'application/json',
+          'Authorization': `Bearer ${openAiKey}`,
+        },
+        body: JSON.stringify({
+          model:       'gpt-4o-mini',
+          messages:    [{ role: 'user', content: prompt }],
+          max_tokens:  600,
+          temperature: 0.65,
+        }),
+      });
+      const json = await res.json();
+      if (json.choices?.[0]?.message?.content) text = json.choices[0].message.content;
+      else throw new Error(json.error?.message || 'API 오류');
+    }
+
+    opinion.innerHTML = text.replace(/\n\n/g, '<br><br>').replace(/\n/g, '<br>');
+
+  } catch (e) {
+    opinion.innerHTML = `<span style="color:#c0392b;">AI 분석 실패: ${e.message}</span>`;
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = '🤖 AI 종합 의견';
+  }
+}
+
+
+/* ================================================================
+   PDF 다운로드 — jsPDF + html2canvas
+   핵심: #reportContainer 안의 .page 만 선택 (loadingPage 제외)
+   ================================================================ */
+async function downloadPDF() {
+  const btn     = document.getElementById('btnPDF');
+  const overlay = document.getElementById('pdfOverlay');
+
+  /* ✅ #reportContainer 안의 .page 만 대상 — loadingPage(display:none) 제외 */
+  const pages = Array.from(
+    document.querySelectorAll('#reportContainer .page')
+  );
+
+  if (!pages.length) {
+    alert('보고서를 먼저 생성해 주세요.');
+    return;
+  }
+
+  btn.disabled    = true;
+  btn.textContent = `⏳ 1/${pages.length} 캡처 중…`;
+
+  /* html2canvas 로 각 페이지를 캔버스로 변환 (overlay 없이 먼저 캡처) */
+  const canvases = [];
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      btn.textContent = `⏳ ${i + 1}/${pages.length} 캡처 중…`;
+
+      const el = pages[i];
+
+      /* 캡처 전 요소가 뷰포트에 보이도록 스크롤 */
+      el.scrollIntoView({ block: 'nearest' });
+      await new Promise(r => requestAnimationFrame(r));
+
+      const canvas = await html2canvas(el, {
+        scale:           2,           /* 고해상도 캡처 */
+        useCORS:         true,
+        allowTaint:      true,
+        backgroundColor: '#ffffff',
+        logging:         false,
+        /* width/height 미지정 → html2canvas 가 offsetWidth/scrollHeight 자동 감지 */
+        onclone: (clonedDoc) => {
+          /* 클론에서 UI 요소 숨기기 (원본 DOM 건드리지 않음) */
+          ['.ctrl-bar', '.settings-panel', '.pdf-overlay'].forEach(sel => {
+            const e = clonedDoc.querySelector(sel);
+            if (e) e.style.setProperty('display', 'none', 'important');
+          });
+        },
+      });
+
+      if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+        throw new Error(
+          `페이지 ${i + 1} 캡처 실패 — 캔버스 크기: ${canvas?.width ?? '?'}×${canvas?.height ?? '?'}`
+        );
+      }
+      canvases.push(canvas);
+    }
+
+    /* 캡처 완료 → PDF 조립 (이때부터 overlay 표시) */
+    btn.textContent = '⏳ PDF 생성 중…';
+    overlay.classList.add('show');
+
+    const { jsPDF } = window.jspdf;
+    const A4_W = 210, A4_H = 297;
+
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit:        'mm',
+      format:      'a4',
+      compress:    true,
+    });
+
+    canvases.forEach((canvas, i) => {
+      if (i > 0) doc.addPage();
+
+      const ratio  = canvas.height / canvas.width;
+      const pdfW   = A4_W;
+      const pdfH   = parseFloat((pdfW * ratio).toFixed(3));
+
+      if (!isFinite(pdfH) || pdfH <= 0) {
+        throw new Error(`페이지 ${i + 1} 크기 계산 오류 (ratio=${ratio})`);
+      }
+
+      const imgData = canvas.toDataURL('image/jpeg', 0.92);
+      doc.addImage(imgData, 'JPEG', 0, 0, pdfW, Math.min(pdfH, A4_H));
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    doc.save(`전시회_결과보고서_${today}.pdf`);
+
+  } catch (e) {
+    console.error('PDF 오류 (상세):', e);
+    alert(`PDF 생성 오류: ${e.message}`);
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = '📥 PDF 다운로드';
+    overlay.classList.remove('show');
+  }
+}
+
+
+/* ================================================================
+   초기화 — Flask 감지 → 데이터 로드 → 환율 → 렌더링
+   ================================================================ */
+async function init() {
+  const loadPage = document.getElementById('loadingPage');
+  const modeBadge = document.getElementById('modeBadge');
+
+  try {
+    /* 1. Flask 모드 감지 */
+    const flaskCfg = await detectFlask();
+    g_flaskMode = !!flaskCfg;
+
+    if (g_flaskMode) {
+      /* ── Flask 모드 ── */
+      modeBadge.textContent = '🐍 Flask 모드';
+      modeBadge.style.background = 'rgba(39,174,96,0.35)';
+
+      /* Flask 설정 → g_cfg 적용 */
+      g_cfg.company   = flaskCfg.companyName   || g_cfg.company;
+      g_cfg.dept      = flaskCfg.deptName      || g_cfg.dept;
+      g_cfg.docNo     = flaskCfg.docNumber     || g_cfg.docNo;
+      g_cfg.security  = flaskCfg.securityLevel || g_cfg.security;
+      g_cfg.author    = flaskCfg.author        || '';
+      g_cfg.reviewer  = flaskCfg.reviewer      || '';
+      g_cfg.approver1 = flaskCfg.approver1     || '';
+      g_cfg.approver2 = flaskCfg.approver2     || '';
+      g_cfg.notes     = flaskCfg.extraNotes    || '';
+      g_cfg.filterExpos = flaskCfg.filterExpos || [];
+
+      /* 환율 + 보고서 데이터 병렬 로드 */
+      const [rateRes, dataRes] = await Promise.all([
+        fetch(`${g_flaskBase}/api/exchange-rate`).then(r => r.json()),
+        fetch(`${g_flaskBase}/api/report-data`).then(r => r.json()),
+      ]);
+
+      g_rate  = rateRes.rate || STANDALONE_CFG.fallbackRate;
+      if (dataRes.success) {
+        g_stats = dataRes.data;
+      } else {
+        throw new Error(dataRes.error);
+      }
+
+    } else {
+      /* ── Standalone 모드 ── */
+      modeBadge.textContent = '🌐 Live Server 모드';
+      modeBadge.style.background = 'rgba(52,152,219,0.35)';
+
+      const [csvResp, rate] = await Promise.all([
+        fetch(STANDALONE_CFG.csvPath),
+        fetchRateStandalone(),
+      ]);
+
+      if (!csvResp.ok) throw new Error(`CSV 로드 실패 (HTTP ${csvResp.status})`);
+      const raw = await csvResp.text();
+      g_records = parseCSV(raw);
+      if (g_records.length === 0) throw new Error('CSV 데이터가 비어 있습니다.');
+      g_rate  = rate;
+      g_stats = analyzeRecords(g_records);
+    }
+
+    /* 2. 환율 배지 갱신 */
+    const todayKo = new Date().toLocaleDateString('ko-KR',
+      { year: 'numeric', month: '2-digit', day: '2-digit' });
+    document.getElementById('exchangeBadge').textContent =
+      `💱 ${todayKo} 기준 : 1 USD = ₩${g_rate.toLocaleString()}`;
+
+    /* 3. 폼 초기값 설정 + 전시회 체크박스 생성 */
+    fillForm();
+    const expoNames = g_stats.byExpo.map(e => e.name);
+    buildExpoFilter(expoNames);
+
+    /* 4. 보고서 렌더링 */
+    renderReport();
+
+  } catch (err) {
+    loadPage.innerHTML = `
+      <div class="loading-area" style="color:#c0392b;">
+        <span>❌ ${err.message}</span>
+        <small style="font-size:9pt;color:#666;line-height:1.9;margin-top:4px;">
+          <strong>방법 1</strong> — VS Code → Go Live (Live Server 확장 프로그램)<br>
+          <strong>방법 2</strong> — 터미널: <code>python app.py</code> → <code>http://localhost:5000</code><br>
+          <strong>방법 3</strong> — 터미널: <code>python -m http.server 8000</code> → <code>http://localhost:8000</code><br>
+          CSV 파일(<code>예제5.CSV</code>)이 같은 폴더에 있는지 확인해 주세요.
+        </small>
+      </div>`;
+  }
+}
+
+init();
+</script>
+</body>
+</html>
